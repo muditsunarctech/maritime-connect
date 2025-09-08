@@ -37,12 +37,12 @@ async def ask_question(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid session ID format")
 
-    # Get chat session and history
+    # Get chat session
     session = db.query(ChatSession).filter(ChatSession.id == str(uuid_obj)).first()
     if not session:
         raise HTTPException(status_code=404, detail="Chat session not found")
     
-    # Get chat history
+    # Get recent history for LLM context only (not for response)
     messages = (
         db.query(ChatMessage)
         .filter(ChatMessage.session_id == session_id)
@@ -50,18 +50,21 @@ async def ask_question(
         .limit(10)
         .all()
     )
-    
-    chat_history = []
 
+    chat_history = []
     for msg in messages:
         if msg.role == "user":
             chat_history.append(HumanMessage(content=msg.content))
         elif msg.role == "assistant":
             chat_history.append(AIMessage(content=msg.content))
 
-    db.add(ChatMessage(session_id=session_id, role="user", content=question))
+    # Store user query
+    user_msg = ChatMessage(session_id=session_id, role="user", content=question)
+    db.add(user_msg)
     db.commit()
+    db.refresh(user_msg)
 
+    # Get LLM response
     try:
         chain = await get_qa_chain()
         result = await chain.ainvoke({
@@ -71,28 +74,50 @@ async def ask_question(
     except Exception as e:
         return {"error": "Invalid response format from AI", "raw_output": str(e)}
 
-
-    # Store question and answer
     summary = result.get("summary", "")
     advice_points = result.get("advice_points", [])
     followup_questions = result.get("followup_questions", [])
-    
-    chat_msg = ChatMessage(
+
+    # Store assistant response
+    assistant_msg = ChatMessage(
         session_id=session_id,
         role="assistant",
         content=summary,
         advice_points=json.dumps(advice_points) if advice_points else None,
         followup_questions=json.dumps(followup_questions) if followup_questions else None
     )
-
-    db.add(chat_msg)
+    db.add(assistant_msg)
     db.commit()
-    db.refresh(chat_msg)
-    
+    db.refresh(assistant_msg)
+
+    def safe_json(value):
+        if not value:
+            return []
+        try:
+            return json.loads(value) if isinstance(value, str) else value
+        except:
+            return []
+
     return {
         "session_id": session_id,
-        "question": question,
-        "answer": result
+        "messages": [
+            {
+                "id": user_msg.id,
+                "role": user_msg.role,
+                "content": user_msg.content,
+                "advice_points": [],
+                "followup_questions": [],
+                "timestamp": user_msg.created_at,
+            },
+            {
+                "id": assistant_msg.id,
+                "role": assistant_msg.role,
+                "content": assistant_msg.content,
+                "advice_points": safe_json(assistant_msg.advice_points),
+                "followup_questions": safe_json(assistant_msg.followup_questions),
+                "timestamp": assistant_msg.created_at,
+            }
+        ]
     }
 
 @router.get("/chat/{session_id}/history")
@@ -121,4 +146,7 @@ async def get_chat_history(session_id: str, db: Session = Depends(get_db)):
         for msg in messages
     ]
 
-    return {"messages": history}
+    return {
+        "session_id": session_id,
+        "messages": history
+    }

@@ -29,7 +29,7 @@ class QAOutput(BaseModel):
 
 
 async def get_qa_chain(
-    model: str = "gpt-4",
+    model: str = "qwen-plus-latest",
     temperature: float = 1,
     streaming: bool = True
 ) -> Runnable:
