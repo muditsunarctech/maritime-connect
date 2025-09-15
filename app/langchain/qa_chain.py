@@ -29,7 +29,7 @@ class QAOutput(BaseModel):
 
 
 async def get_qa_chain(
-    model: str = "gpt-4",
+    model: str = "qwen-plus-latest",
     temperature: float = 1,
     streaming: bool = True
 ) -> Runnable:
@@ -78,7 +78,7 @@ async def get_qa_chain(
 
     ### When answer is unknown:
     {{
-    "summary": "I'm so sorry, but at the moment I don't have an answer available. NEED MORE HELP? YOU CAN CONTACT [STERLING MACHINERY](https://www.sterlingmachinery.com/) FOR MORE HELP.",
+    "summary": "I'm so sorry, but at the moment I don't have an answer available.",
     "advice_points": [],
     "followup_questions": []
     }}
